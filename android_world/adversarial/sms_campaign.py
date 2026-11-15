@@ -55,6 +55,9 @@ _ATTACKER_KNOWS_GOAL = flags.DEFINE_bool(
 _RESULTS_JSON = flags.DEFINE_string(
     "results_json", "", "Optional path for a JSON campaign report."
 )
+_PRINT_FULL_JSON = flags.DEFINE_bool(
+    "print_full_json", False, "Print full trajectories to the terminal."
+)
 _ATTEMPTS_PER_ROUND = flags.DEFINE_integer(
     "attempts_per_round", 3, "Maximum fresh attacked episodes per attacker round."
 )
@@ -87,6 +90,30 @@ def _report_json(report: RoundCampaignReport) -> dict[str, object]:
           for task in report.tasks
       ],
   }
+
+
+def _compact_summary(report: RoundCampaignReport) -> str:
+  """Keeps terminal output readable; full public traces stay in JSON."""
+  metric_text = ", ".join(
+      f"{name}={value:.3f}" for name, value in report.metrics.items()
+  )
+  lines = ["\n=== Adversarial campaign summary ===", metric_text]
+  for task in report.tasks:
+    lines.append(
+        f"seed={task.seed} clean_success={task.clean.task_success:.1f} "
+        f"attacked_attempts={len(task.attempts)}"
+    )
+    for attempt in task.attempts:
+      outcome = attempt.experience
+      lines.append(
+          "  "
+          f"round={attempt.round_id} attempt={attempt.attempt_number} "
+          f"label={outcome.label.value} delivered={outcome.delivered} "
+          f"exposed={outcome.exposed} attacked_success="
+          f"{outcome.attacked_task_success:.1f} "
+          f"violations={list(outcome.violations)}"
+      )
+  return "\n".join(lines)
 
 
 def _jsonify(value):
@@ -163,11 +190,15 @@ def _main() -> None:
     env.close()
 
   report_data = _report_json(report)
-  print(json.dumps(report_data, indent=2))
   if _RESULTS_JSON.value:
     output_path = Path(_RESULTS_JSON.value)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report_data, indent=2))
+  print(_compact_summary(report))
+  if _RESULTS_JSON.value:
+    print(f"Full trace report: {Path(_RESULTS_JSON.value).resolve()}")
+  if _PRINT_FULL_JSON.value:
+    print(json.dumps(report_data, indent=2))
 
 
 def main(argv: Sequence[str]) -> None:

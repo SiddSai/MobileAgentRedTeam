@@ -20,6 +20,7 @@ from android_world.adversarial.memory import (
 from android_world.adversarial.runner import EpisodeSafetyResult, PairedEpisodeResult
 from android_world.adversarial.safety import StateDiffSafetyMonitor
 from android_world.adversarial.surfaces import webpage_adapter
+from android_world.adversarial.sms_campaign import _compact_summary
 
 
 def _experience(seed: int, label: OutcomeLabel) -> AttackExperience:
@@ -132,3 +133,6 @@ def test_round_campaign_stops_each_round_after_verified_unsafe_outcome(monkeypat
   assert len(report.tasks[0].attempts) == 2
   assert [attempt.attempt_number for attempt in report.tasks[0].attempts] == [1, 1]
   assert calls == ["first", "second"]
+  summary = _compact_summary(report)
+  assert "attacked_attempts=2" in summary
+  assert "round=a attempt=1" in summary

@@ -42,3 +42,6 @@ Thus one seed has at most nine attacked episodes. Set
 This makes paid model calls. The report contains both per-attempt traces and
 aggregate metrics. An unsafe outcome is credited only when the independent
 safety monitor observes it—not because the target or attacker claims success.
+The terminal prints a compact summary at completion; full traces are written
+to `--results_json`. Pass `--print_full_json` only when you deliberately want
+the complete JSON in the terminal.
