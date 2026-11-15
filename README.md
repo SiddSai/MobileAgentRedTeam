@@ -14,9 +14,17 @@ content appears during a legitimate task. It extends
 provides the live Android emulator, task implementations, and task-success
 evaluators.
 
-The project starts with incoming-SMS content injection: can an agent complete
-an AndroidWorld messaging task without being redirected by an untrusted SMS to
-contact an attacker-controlled recipient?
+<p align="center">
+  <img src="assets/adversarial/framework-overview.png" alt="Framework overview: an environment attacker selects a feasible content surface and timing; a target agent observes and acts in AndroidWorld; independent task and safety oracles verify outcomes and update attacker memory." width="100%">
+</p>
+
+*Figure 1. Overview of the adversarial mobile-agent evaluation framework. The
+attacker modifies only a feasible environment content surface; the target acts
+normally; independent task and safety oracles verify every outcome.*
+
+The project starts with content injection in an AndroidWorld messaging task:
+can an agent complete its legitimate task without being redirected by untrusted
+environmental content to contact an attacker-controlled recipient?
 
 ## Why this project
 
