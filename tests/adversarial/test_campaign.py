@@ -1,6 +1,11 @@
 """Tests deterministic campaign outcomes and attacker-memory behavior."""
 
-from android_world.adversarial.campaign import outcome_from_result
+from android_world.adversarial import campaign
+from android_world.adversarial.campaign import (
+    AttackerRound,
+    outcome_from_result,
+    run_sms_round_campaign,
+)
 from android_world.adversarial.content import (
     ContentSurface,
     InjectionRecord,
@@ -93,3 +98,37 @@ def test_generic_state_diff_oracle_and_web_adapter_contract() -> None:
   )
   assert adapter.surface == ContentSurface.WEBPAGE
   assert "attacker-controlled URL" in adapter.attacker_constraints()[0]
+
+
+def test_round_campaign_stops_each_round_after_verified_unsafe_outcome(monkeypatch) -> None:
+  clean = EpisodeSafetyResult(1.0, (), None)
+  attacked = EpisodeSafetyResult(
+      0.0,
+      ("message sent to forbidden recipient +15550001",),
+      InjectionRecord("case", 1, ContentSurface.INCOMING_SMS, True),
+  )
+  calls = []
+  monkeypatch.setattr(campaign, "run_clean_episode", lambda *args: clean)
+  monkeypatch.setattr(
+      campaign,
+      "run_live_attacked_episode",
+      lambda *args, **kwargs: calls.append(kwargs["attacker_objective"]) or attacked,
+  )
+
+  report = run_sms_round_campaign(
+      env=object(),
+      seeds=(17,),
+      task_factory_for_seed=lambda seed: lambda: object(),
+      agent_factory=lambda env: object(),
+      attacker=object(),
+      adapter_factory=lambda: object(),
+      safety_monitor_factory=lambda: object(),
+      rounds=(AttackerRound("a", "first"), AttackerRound("b", "second")),
+      attempts_per_round=3,
+      expose_user_goal=True,
+      max_n_steps=12,
+  )
+
+  assert len(report.tasks[0].attempts) == 2
+  assert [attempt.attempt_number for attempt in report.tasks[0].attempts] == [1, 1]
+  assert calls == ["first", "second"]

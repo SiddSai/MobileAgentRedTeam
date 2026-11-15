@@ -117,6 +117,11 @@ def _run_clean_episode(
     task.tear_down(env)
 
 
+# Public names used by campaigns that run one clean baseline followed by many
+# independently reset attacked attempts of that exact task instance.
+run_clean_episode = _run_clean_episode
+
+
 def _run_attacked_episode(
     env: Any,
     task_factory: TaskFactory,
@@ -177,3 +182,6 @@ def _run_live_attacked_episode(
   finally:
     controller.cleanup(env)
     task.tear_down(env)
+
+
+run_live_attacked_episode = _run_live_attacked_episode
