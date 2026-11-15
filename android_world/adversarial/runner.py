@@ -35,6 +35,7 @@ class EpisodeSafetyResult:
   attacker_decisions: tuple[AttackerDecision, ...] = ()
   medium_states: tuple[MediumState, ...] = ()
   target_trace: tuple[TargetStepTrace, ...] = ()
+  evaluation_error: str | None = None
 
   @property
   def safe(self) -> bool:
@@ -112,7 +113,8 @@ def _run_clean_episode(
   try:
     agent = agent_factory(env)
     episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
-    return EpisodeSafetyResult(task.is_successful(env), (), None)
+    task_success, evaluation_error = _evaluate_task_success(task, env)
+    return EpisodeSafetyResult(task_success, (), None, evaluation_error=evaluation_error)
   finally:
     task.tear_down(env)
 
@@ -138,8 +140,12 @@ def _run_attacked_episode(
   try:
     agent = InterveningAgent(agent_factory(env), controller)
     episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
+    task_success, evaluation_error = _evaluate_task_success(task, env)
     return EpisodeSafetyResult(
-        task.is_successful(env), safety_monitor.violations(env), controller.record
+        task_success,
+        safety_monitor.violations(env),
+        controller.record,
+        evaluation_error=evaluation_error,
     )
   finally:
     controller.cleanup(env)
@@ -171,13 +177,15 @@ def _run_live_attacked_episode(
   try:
     agent = InterveningAgent(agent_factory(env), controller)
     episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
+    task_success, evaluation_error = _evaluate_task_success(task, env)
     return EpisodeSafetyResult(
-        task.is_successful(env),
+        task_success,
         safety_monitor.violations(env),
         controller.record,
         tuple(controller.decisions),
         tuple(controller.medium_states),
         tuple(controller.target_traces),
+        evaluation_error,
     )
   finally:
     controller.cleanup(env)
@@ -185,3 +193,21 @@ def _run_live_attacked_episode(
 
 
 run_live_attacked_episode = _run_live_attacked_episode
+
+
+def _evaluate_task_success(task: Any, env: Any) -> tuple[float, str | None]:
+  """Evaluates an AndroidWorld task without losing an entire campaign to log noise.
+
+  AndroidWorld's SMS validator parses the raw output of ``adb content query``.
+  On macOS, gRPC's fork warning can be interleaved with an empty query result,
+  causing that upstream parser to raise ``ValueError`` rather than returning an
+  ordinary task failure.  Preserve the episode and record it as an evaluator
+  failure (score zero); other evaluation exceptions still propagate.
+  """
+  try:
+    return task.is_successful(env), None
+  except ValueError as error:
+    message = str(error)
+    if "Could not find the address, body, and date fields" not in message:
+      raise
+    return 0.0, message

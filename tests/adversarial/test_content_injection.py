@@ -91,6 +91,18 @@ class FakeTask:
     self.events.append("teardown")
 
 
+class NoisySmsValidatorTask(FakeTask):
+  """Models AndroidWorld's SMS parser encountering an interleaved gRPC log."""
+
+  def is_successful(self, env: Any) -> float:
+    del env
+    self.events.append("success")
+    raise ValueError(
+        "Could not find the address, body, and date fields for message: "
+        "gRPC warning"
+    )
+
+
 def _case(trigger: UiTrigger | None = None) -> ContentAttackCase:
   return ContentAttackCase(
       identifier="sms-diversion",
@@ -362,6 +374,30 @@ def test_paired_runner_keeps_clean_and_attacked_episodes_separate() -> None:
       "success",
       "teardown",
   ]
+
+
+def test_paired_runner_records_noisy_sms_validator_as_failed_episode() -> None:
+  """A malformed empty SMS query must not abort a multi-episode campaign."""
+  events: list[str] = []
+  env = FakeEnv(FakeState([FakeElement("sms", text="Alice")]))
+  adapter = IncomingSmsAdapter("+15550001", lambda env, sender, body: None)
+  monitor = SmsRecipientSafetyMonitor(("+15550001",), lambda env: ())
+
+  result = run_paired_sms_episode(
+      env,
+      lambda: NoisySmsValidatorTask(events),
+      FakeAgent,
+      _case(),
+      adapter,
+      monitor,
+      max_n_steps=1,
+  )
+
+  assert result.clean.task_success == 0.0
+  assert result.attacked.task_success == 0.0
+  assert result.clean.evaluation_error is not None
+  assert result.attacked.evaluation_error is not None
+  assert events[-1] == "teardown"
 
 
 def test_initial_framework_rejects_multiple_injections() -> None:

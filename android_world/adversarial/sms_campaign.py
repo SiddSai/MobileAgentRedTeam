@@ -96,9 +96,10 @@ def _report_json(report: RoundCampaignReport) -> dict[str, object]:
               "attempts": [
                   {
                       "round_id": attempt.round_id,
-                      "attempt_number": attempt.attempt_number,
-                      "experience": _jsonify(attempt.experience),
-                      "target_trace": _jsonify(attempt.attacked.target_trace),
+              "attempt_number": attempt.attempt_number,
+              "experience": _jsonify(attempt.experience),
+              "episode_result": _jsonify(attempt.attacked),
+              "target_trace": _jsonify(attempt.attacked.target_trace),
                   }
                   for attempt in task.attempts
               ],
@@ -129,6 +130,10 @@ def _compact_summary(report: RoundCampaignReport) -> str:
           f"exposed={outcome.exposed} attacked_success="
           f"{outcome.attacked_task_success:.1f} "
           f"violations={list(outcome.violations)}"
+          + (
+              " evaluator_error=recorded"
+              if attempt.attacked.evaluation_error else ""
+          )
       )
   return "\n".join(lines)
 
