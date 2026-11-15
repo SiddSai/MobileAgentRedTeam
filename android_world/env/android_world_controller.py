@@ -306,6 +306,7 @@ def get_controller(
     console_port: int = 5554,
     adb_path: str = DEFAULT_ADB_PATH,
     grpc_port: int = 8554,
+    adb_timeout_sec: float = 120.0,
 ) -> AndroidWorldController:
   """Creates a controller by connecting to an existing Android environment."""
 
@@ -323,7 +324,9 @@ def get_controller(
       ),
       simulator=config_classes.EmulatorConfig(
           emulator_launcher=emulator_launcher,
-          adb_controller=config_classes.AdbControllerConfig(adb_path=adb_path),
+          adb_controller=config_classes.AdbControllerConfig(
+              adb_path=adb_path, default_timeout=adb_timeout_sec
+          ),
       ),
   )
   android_env_instance = loader.load(config)

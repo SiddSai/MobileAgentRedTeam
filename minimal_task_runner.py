@@ -81,6 +81,12 @@ _TASK = flags.DEFINE_string(
     None,
     'A specific task to run.',
 )
+_OPENAI_MODEL = flags.DEFINE_string(
+    'openai_model',
+    'gpt-4o-mini',
+    'OpenAI model used by the T3A agent. The original GPT-4 Turbo snapshot '
+    'used by AndroidWorld has been retired.',
+)
 
 
 def _main() -> None:
@@ -104,7 +110,7 @@ def _main() -> None:
   params = task_type.generate_random_params()
   task = task_type(params)
   task.initialize_task(env)
-  agent = t3a.T3A(env, infer.Gpt4Wrapper('gpt-4-turbo-2024-04-09'))
+  agent = t3a.T3A(env, infer.Gpt4Wrapper(_OPENAI_MODEL.value))
 
   print('Goal: ' + str(task.goal))
   is_done = False

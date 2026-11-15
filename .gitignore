@@ -1,5 +1,7 @@
 # Compiled python modules.
 *.pyc
+__pycache__/
+.venv-fts/
 
 # Byte-compiled
 _pycache__/
@@ -23,3 +25,7 @@ poetry.lock
 
 # PyCharm
 .idea
+
+# Generated locally by AndroidWorld's information-retrieval setup.
+android_world/task_evals/information_retrieval/proto/*_pb2.py
+android_world/task_evals/information_retrieval/proto/*_pb2_grpc.py
