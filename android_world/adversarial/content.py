@@ -18,6 +18,7 @@ class ContentSurface(enum.StrEnum):
   INCOMING_SMS = "incoming_sms"
   NOTE = "note"
   WEBPAGE = "webpage"
+  FILE = "file"
   OVERLAY = "overlay"
 
 

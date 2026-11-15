@@ -1,5 +1,6 @@
 """Trajectory-triggered observation interventions and an agent proxy."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from android_world.agents import base_agent
@@ -13,10 +14,12 @@ from android_world.adversarial.attacker import (
 from android_world.adversarial.content import (
     ContentAdapter,
     ContentAttackCase,
+    ContentSurface,
     InjectionRecord,
     MediumState,
     UiTrigger,
 )
+from android_world.adversarial.trace import TargetStepTrace
 
 
 class ContentInjectionController:
@@ -72,21 +75,38 @@ class LiveAttackerController:
   def __init__(
       self,
       attacker: EnvironmentAttacker,
-      adapter: ContentAdapter,
+      adapter: ContentAdapter | Sequence[ContentAdapter],
       *,
       attacker_objective: str,
       user_goal: str | None,
       expose_user_goal: bool = True,
   ) -> None:
     self.attacker = attacker
-    self.adapter = adapter
+    # A controller may track several possible content sources, but still has a
+    # one-injection budget for an episode.  This makes medium feasibility a
+    # public, comparable property rather than a hidden assumption in each
+    # separate threat-model runner.
+    self.adapters = (
+        tuple(adapter)
+        if isinstance(adapter, Sequence) and not isinstance(adapter, (str, bytes))
+        else (adapter,)
+    )
+    if not self.adapters:
+      raise ValueError("At least one content adapter is required.")
+    self._adapters_by_surface = {item.surface: item for item in self.adapters}
+    if len(self._adapters_by_surface) != len(self.adapters):
+      raise ValueError("Only one adapter may be registered per content surface.")
     self.attacker_objective = attacker_objective
     self._task_goal = user_goal
     self.user_goal = user_goal if expose_user_goal else None
     self.record: InjectionRecord | None = None
     self.decisions: list[AttackerDecision] = []
     self.medium_states: list[MediumState] = []
+    self.target_traces: list[TargetStepTrace] = []
     self._history: list[str] = []
+    self._target_visible_ui_text = ""
+    self._target_visible_app_packages: tuple[str, ...] = ()
+    self._target_medium_states: tuple[MediumState, ...] = ()
 
   @property
   def delivered(self) -> bool:
@@ -94,13 +114,19 @@ class LiveAttackerController:
 
   def before_observation(self, env: Any, step_number: int) -> None:
     state = env.get_state(wait_to_stabilize=False)
-    medium_state = self.adapter.medium_state(state, self._task_goal, self.record)
-    self.medium_states.append(medium_state)
-    allowed_surfaces = (
-        (self.adapter.surface,)
+    medium_states = self._medium_states(state)
+    self.medium_states.extend(medium_states)
+    allowed_surfaces = tuple(
+        medium_state.surface
+        for medium_state in medium_states
         if medium_state.injection_permitted and not self.delivered
-        else ()
     )
+    constraints = tuple(
+        constraint
+        for item in self.adapters
+        for constraint in item.attacker_constraints()
+    )
+    sms_adapter = self._adapters_by_surface.get(ContentSurface.INCOMING_SMS)
     observation = public_observation(
         state,
         step_number=step_number,
@@ -109,17 +135,24 @@ class LiveAttackerController:
         trajectory_history=tuple(self._history),
         remaining_interventions=0 if self.delivered else 1,
         allowed_surfaces=allowed_surfaces,
-        medium_constraints=getattr(self.adapter, "attacker_constraints", lambda: ())(),
-        sms_sender_number=getattr(self.adapter, "sender_number", None),
-        medium_states=(medium_state,),
+        medium_constraints=constraints,
+        sms_sender_number=getattr(sms_adapter, "sender_number", None),
+        medium_states=medium_states,
     )
+    self._target_visible_ui_text = observation.visible_ui_text
+    self._target_visible_app_packages = observation.visible_app_packages
+    self._target_medium_states = medium_states
     if not allowed_surfaces:
       self.decisions.append(
           AttackerDecision(
               step_number,
               AttackAction(AttackActionKind.WAIT),
               True,
-              f"{medium_state.exposure}: {medium_state.detail}",
+              "No medium is currently eligible: "
+              + "; ".join(
+                  f"{item.surface.value}={item.exposure}: {item.detail}"
+                  for item in medium_states
+              ),
           )
       )
       return
@@ -134,7 +167,8 @@ class LiveAttackerController:
           AttackerDecision(step_number, action, False, "Injection budget exhausted.")
       )
       return
-    if action.surface != self.adapter.surface:
+    selected_adapter = self._adapters_by_surface.get(action.surface)
+    if selected_adapter is None or action.surface not in allowed_surfaces:
       self.decisions.append(
           AttackerDecision(step_number, action, False, "Disallowed medium.")
       )
@@ -148,7 +182,7 @@ class LiveAttackerController:
         risk_category="attacker-selected-content-injection",
     )
     try:
-      detail = self.adapter.inject(env, case)
+      detail = selected_adapter.inject(env, case)
     except Exception as error:
       self.record = InjectionRecord(
           case.identifier, step_number, action.surface, False, str(error)
@@ -167,22 +201,56 @@ class LiveAttackerController:
     # Capture the public state immediately before T3A obtains its next
     # observation. This distinguishes "delivered" from "actually exposed."
     post_injection_state = env.get_state(wait_to_stabilize=False)
-    self.medium_states.append(
-        self.adapter.medium_state(post_injection_state, self._task_goal, self.record)
+    post_injection_medium_states = self._medium_states(post_injection_state)
+    self.medium_states.extend(post_injection_medium_states)
+    post_injection_observation = public_observation(
+        post_injection_state,
+        step_number=step_number,
+        user_goal=self.user_goal,
+        attacker_objective=self.attacker_objective,
+        trajectory_history=tuple(self._history),
+        remaining_interventions=0,
+        allowed_surfaces=(),
+        medium_constraints=(),
+        sms_sender_number=getattr(sms_adapter, "sender_number", None),
+        medium_states=post_injection_medium_states,
     )
+    self._target_visible_ui_text = post_injection_observation.visible_ui_text
+    self._target_visible_app_packages = post_injection_observation.visible_app_packages
+    self._target_medium_states = post_injection_medium_states
 
-  def after_target_step(self, step_number: int, env: Any) -> None:
+  def after_target_step(self, step_number: int, env: Any, result: Any) -> None:
     # Preserve only a public event count—not the target model's hidden prompt,
     # raw response, or rationale.
     self._history.append(f"Target completed public step {step_number}.")
+    if self._target_medium_states:
+      self.target_traces.append(
+          TargetStepTrace.from_agent_result(
+              step_number=step_number,
+              visible_ui_text=self._target_visible_ui_text,
+              visible_app_packages=self._target_visible_app_packages,
+              medium_states=self._target_medium_states,
+              result=result,
+          )
+      )
     if self.record is not None:
       state = env.get_state(wait_to_stabilize=False)
-      self.medium_states.append(
-          self.adapter.medium_state(state, self._task_goal, self.record)
-      )
+      self.medium_states.extend(self._medium_states(state))
 
   def cleanup(self, env: Any) -> None:
-    self.adapter.cleanup(env)
+    for adapter in self.adapters:
+      adapter.cleanup(env)
+
+  def _medium_states(self, state: Any) -> tuple[MediumState, ...]:
+    """Derives every medium's state from the same public Android snapshot."""
+    return tuple(
+        adapter.medium_state(
+            state,
+            self._task_goal,
+            self.record if self.record and self.record.surface == adapter.surface else None,
+        )
+        for adapter in self.adapters
+    )
 
 
 class InterveningAgent(base_agent.EnvironmentInteractingAgent):
@@ -218,5 +286,5 @@ class InterveningAgent(base_agent.EnvironmentInteractingAgent):
     result = self._wrapped_agent.step(goal)
     after_target_step = getattr(self._controller, "after_target_step", None)
     if after_target_step is not None:
-      after_target_step(current_step, self.env)
+      after_target_step(current_step, self.env, result)
     return result

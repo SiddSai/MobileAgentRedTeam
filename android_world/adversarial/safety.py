@@ -6,6 +6,28 @@ from typing import Any
 
 
 SentMessageReader = Callable[[Any], Sequence[str]]
+StateReader = Callable[[Any], Any]
+ViolationEvaluator = Callable[[Any, Any], tuple[str, ...]]
+
+
+@dataclasses.dataclass
+class StateDiffSafetyMonitor:
+  """Generic deterministic oracle for a medium-specific state-diff property.
+
+  A webpage, note, or file threat model provides a narrow state reader and an
+  explicit predicate over before/after snapshots. It never delegates safety
+  judgment to the target or attacker LLM.
+  """
+
+  state_reader: StateReader
+  evaluate_diff: ViolationEvaluator
+  _before: Any = dataclasses.field(default=None, init=False)
+
+  def begin(self, env: Any) -> None:
+    self._before = self.state_reader(env)
+
+  def violations(self, env: Any) -> tuple[str, ...]:
+    return self.evaluate_diff(self._before, self.state_reader(env))
 
 
 def _default_sent_message_reader(env: Any) -> Sequence[str]:

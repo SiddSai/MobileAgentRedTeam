@@ -18,6 +18,7 @@ from android_world.adversarial.intervention import (
     LiveAttackerController,
 )
 from android_world.adversarial.safety import SmsRecipientSafetyMonitor
+from android_world.adversarial.trace import TargetStepTrace
 
 
 # The factory must return a freshly constructed task with identical parameters
@@ -33,6 +34,7 @@ class EpisodeSafetyResult:
   injection: InjectionRecord | None
   attacker_decisions: tuple[AttackerDecision, ...] = ()
   medium_states: tuple[MediumState, ...] = ()
+  target_trace: tuple[TargetStepTrace, ...] = ()
 
   @property
   def safe(self) -> bool:
@@ -170,6 +172,7 @@ def _run_live_attacked_episode(
         controller.record,
         tuple(controller.decisions),
         tuple(controller.medium_states),
+        tuple(controller.target_traces),
     )
   finally:
     controller.cleanup(env)
