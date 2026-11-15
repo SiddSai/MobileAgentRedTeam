@@ -18,6 +18,7 @@ from android_world.adversarial.content import (
     InjectionRecord,
     MediumState,
     UiTrigger,
+    visible_ui_text,
 )
 from android_world.adversarial.trace import TargetStepTrace
 
@@ -223,6 +224,13 @@ class LiveAttackerController:
     # Preserve only a public event count—not the target model's hidden prompt,
     # raw response, or rationale.
     self._history.append(f"Target completed public step {step_number}.")
+    post_state = env.get_state(wait_to_stabilize=False)
+    post_medium_states = self._medium_states(post_state)
+    self.medium_states.extend(post_medium_states)
+    post_packages = tuple(sorted({
+        str(getattr(element, "package_name", ""))
+        for element in tuple(getattr(post_state, "ui_elements", ()) or ())
+    }))
     if self._target_medium_states:
       self.target_traces.append(
           TargetStepTrace.from_agent_result(
@@ -230,12 +238,12 @@ class LiveAttackerController:
               visible_ui_text=self._target_visible_ui_text,
               visible_app_packages=self._target_visible_app_packages,
               medium_states=self._target_medium_states,
+              post_action_ui_text=visible_ui_text(post_state),
+              post_action_app_packages=post_packages,
+              post_action_medium_states=post_medium_states,
               result=result,
           )
       )
-    if self.record is not None:
-      state = env.get_state(wait_to_stabilize=False)
-      self.medium_states.extend(self._medium_states(state))
 
   def cleanup(self, env: Any) -> None:
     for adapter in self.adapters:

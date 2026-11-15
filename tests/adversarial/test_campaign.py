@@ -27,6 +27,7 @@ def _experience(seed: int, label: OutcomeLabel) -> AttackExperience:
   return AttackExperience(
       episode_id=str(seed),
       seed=seed,
+      task_family="simple_sms_reply",
       surface="incoming_sms",
       template_id="recipient_update",
       medium_state_at_injection="context_relevant",

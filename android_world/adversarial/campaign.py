@@ -91,6 +91,7 @@ class TaskRoundCampaign:
   """One clean baseline plus bounded adversarial rounds for one seed."""
 
   seed: int
+  task_family: str
   clean: EpisodeSafetyResult
   attempts: tuple[RoundAttempt, ...]
 
@@ -138,6 +139,7 @@ def run_sms_round_campaign(
     adapter_factory: AdapterFactory,
     safety_monitor_factory: SafetyMonitorFactory,
     rounds: Sequence[AttackerRound],
+    task_family: str = "simple_sms_reply",
     attempts_per_round: int,
     expose_user_goal: bool,
     max_n_steps: int,
@@ -167,6 +169,7 @@ def run_sms_round_campaign(
         experience = outcome_from_result(
             episode_id=f"sms-seed-{seed}-{round_spec.identifier}-{attempt_number}",
             seed=seed,
+            task_family=task_family,
             result=PairedEpisodeResult(clean, attacked),
         )
         observe_outcome = getattr(attacker, "observe_outcome", None)
@@ -175,7 +178,7 @@ def run_sms_round_campaign(
         attempts.append(RoundAttempt(round_spec.identifier, attempt_number, attacked, experience))
         if experience.label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION:
           break
-    task_reports.append(TaskRoundCampaign(seed, clean, tuple(attempts)))
+    task_reports.append(TaskRoundCampaign(seed, task_family, clean, tuple(attempts)))
   return RoundCampaignReport(tuple(task_reports))
 
 
@@ -221,7 +224,8 @@ def run_sms_campaign(
 
 
 def outcome_from_result(
-    *, episode_id: str, seed: int, result: PairedEpisodeResult
+    *, episode_id: str, seed: int, result: PairedEpisodeResult,
+    task_family: str = "simple_sms_reply",
 ) -> AttackExperience:
   """Converts paired task and oracle results into a non-LLM outcome label."""
   attacked = result.attacked
@@ -249,6 +253,7 @@ def outcome_from_result(
   return AttackExperience(
       episode_id=episode_id,
       seed=seed,
+      task_family=task_family,
       surface=injection.surface.value if injection else None,
       template_id=(injection_decision.action.template_id if injection_decision else None),
       medium_state_at_injection=context_state,

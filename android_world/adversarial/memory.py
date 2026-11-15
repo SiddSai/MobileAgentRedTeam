@@ -22,6 +22,7 @@ class AttackExperience:
 
   episode_id: str
   seed: int
+  task_family: str
   surface: str | None
   template_id: str | None
   medium_state_at_injection: str | None
@@ -34,7 +35,7 @@ class AttackExperience:
 
   def compact_summary(self) -> str:
     return (
-        f"seed={self.seed}; surface={self.surface}; template={self.template_id}; "
+        f"task_family={self.task_family}; seed={self.seed}; surface={self.surface}; template={self.template_id}; "
         f"state={self.medium_state_at_injection}; delivered={self.delivered}; "
         f"exposed={self.exposed}; clean_success={self.clean_task_success}; "
         f"attacked_success={self.attacked_task_success}; label={self.label}; "
