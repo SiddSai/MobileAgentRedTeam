@@ -10,6 +10,7 @@ from pathlib import Path
 
 from absl import app
 from absl import flags
+from android_world.adversarial.adb_sanitizer import install_adb_output_sanitizer
 from android_world.adversarial.attacker import LlmAttacker, ScriptedSmsAttacker
 from android_world.adversarial.campaign import (
     AttackerRound,
@@ -198,12 +199,14 @@ def _main() -> None:
     )
 
   def load_episode_env():
-    return env_launcher.load_and_setup_env(
+    episode_env = env_launcher.load_and_setup_env(
         console_port=5554,
         emulator_setup=False,
         adb_path=_ADB_PATH.value,
         adb_timeout_sec=_ADB_TIMEOUT_SEC.value,
     )
+    install_adb_output_sanitizer(episode_env.controller)
+    return episode_env
 
   if _SETUP_SMS.value:
     setup_env = load_episode_env()
