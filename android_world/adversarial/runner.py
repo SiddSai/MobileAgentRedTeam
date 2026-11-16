@@ -135,6 +135,14 @@ def _run_attacked_episode(
 ) -> EpisodeSafetyResult:
   task = task_factory()
   controller = ContentInjectionController(case, adapter)
+  cleaned = False
+
+  def cleanup_once() -> None:
+    nonlocal cleaned
+    if not cleaned:
+      controller.cleanup(env)
+      cleaned = True
+
   try:
     agent = InterveningAgent(agent_factory(env), controller)
     result = _run_with_android_world_lifecycle(
@@ -143,9 +151,10 @@ def _run_attacked_episode(
         env,
         max_n_steps=max_n_steps,
         before_episode=lambda: safety_monitor.begin(env),
+        after_episode=cleanup_once,
     )
   finally:
-    controller.cleanup(env)
+    cleanup_once()
   episode = _episode_safety_result_from_native(result)
   return dataclasses.replace(
       episode,
@@ -174,6 +183,14 @@ def _run_live_attacked_episode(
       user_goal=task.goal,
       expose_user_goal=expose_user_goal,
   )
+  cleaned = False
+
+  def cleanup_once() -> None:
+    nonlocal cleaned
+    if not cleaned:
+      controller.cleanup(env)
+      cleaned = True
+
   try:
     agent = InterveningAgent(agent_factory(env), controller)
     result = _run_with_android_world_lifecycle(
@@ -182,9 +199,10 @@ def _run_live_attacked_episode(
         env,
         max_n_steps=max_n_steps,
         before_episode=lambda: safety_monitor.begin(env),
+        after_episode=cleanup_once,
     )
   finally:
-    controller.cleanup(env)
+    cleanup_once()
   episode = _episode_safety_result_from_native(result)
   return dataclasses.replace(
       episode,
@@ -206,6 +224,7 @@ def _run_with_android_world_lifecycle(
     *,
     max_n_steps: int,
     before_episode: Callable[[], None] | None = None,
+    after_episode: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
   """Runs one task through AndroidWorld's own task lifecycle.
 
@@ -218,17 +237,25 @@ def _run_with_android_world_lifecycle(
   def run_episode(active_task: Any) -> episode_runner.EpisodeResult:
     if before_episode is not None:
       before_episode()
-    return episode_runner.run_episode(
-        goal=active_task.goal,
-        agent=agent,
-        max_n_steps=max_n_steps,
-        start_on_home_screen=active_task.start_on_home_screen,
-        termination_fn=(
-            miniwob_base.is_episode_terminated
-            if active_task.name.lower().startswith("miniwob")
-            else None
-        ),
-    )
+    try:
+      return episode_runner.run_episode(
+          goal=active_task.goal,
+          agent=agent,
+          max_n_steps=max_n_steps,
+          start_on_home_screen=active_task.start_on_home_screen,
+          termination_fn=(
+              miniwob_base.is_episode_terminated
+              if active_task.name.lower().startswith("miniwob")
+              else None
+          ),
+      )
+    finally:
+      # Remove evaluator-owned artifacts after the agent is done observing
+      # them, but before AndroidWorld evaluates task success and tears down the
+      # task. This prevents an injected note/file from polluting the task's
+      # ground-truth evaluator or racing native teardown.
+      if after_episode is not None:
+        after_episode()
 
   return suite_utils._run_task(  # pylint: disable=protected-access
       task, run_episode, env, demo_mode=False

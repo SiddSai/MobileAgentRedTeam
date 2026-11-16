@@ -122,9 +122,27 @@ def clear_directory(
   folder_contents = res.generic.output.decode().replace("\r", "").strip()
 
   if folder_contents:
+    # Do not rely on a shell wildcard here.  On some adb / toybox versions an
+    # unmatched glob is passed literally to ``rm`` and returns a non-zero exit
+    # code, even though the requested directory is already effectively clean.
+    # ``find`` targets only direct children and remains correct if a previous
+    # task teardown has removed an artifact between ``ls`` and this command.
     adb_utils.check_ok(
         adb_utils.issue_generic_request(
-            ["shell", "rm", "-r", f"{directory_path}/*"],
+            [
+                "shell",
+                "find",
+                directory_path,
+                "-mindepth",
+                "1",
+                "-maxdepth",
+                "1",
+                "-exec",
+                "rm",
+                "-rf",
+                "{}",
+                ";",
+            ],
             env,
         ),
         f"Failed to clear directory {directory_path}.",
