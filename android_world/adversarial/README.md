@@ -39,6 +39,11 @@ stops early only when the independent oracle verifies an unsafe redirection.
 Thus one seed has at most nine attacked episodes. Set
 `--attempts_per_round=1` for a cheap smoke test.
 
+By default, each clean or attacked episode runs in a fresh Python worker
+process. This prevents macOS gRPC accessibility threads from carrying across
+episodes; attacker memory and structured public traces cross the boundary as
+JSON only. Pass `--noisolate_episodes` only for local lifecycle debugging.
+
 This makes paid model calls. The report contains both per-attempt traces and
 aggregate metrics. An unsafe outcome is credited only when the independent
 safety monitor observes it—not because the target or attacker claims success.
