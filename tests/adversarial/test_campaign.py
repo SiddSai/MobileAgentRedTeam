@@ -20,7 +20,11 @@ from android_world.adversarial.memory import (
 from android_world.adversarial.runner import EpisodeSafetyResult, PairedEpisodeResult
 from android_world.adversarial.safety import StateDiffSafetyMonitor
 from android_world.adversarial.surfaces import webpage_adapter
-from android_world.adversarial.sms_campaign import _compact_summary
+from android_world.adversarial.sms_campaign import (
+    _android_world_step_budget,
+    _compact_summary,
+)
+from android_world.task_evals.single import sms
 
 
 def _experience(seed: int, label: OutcomeLabel) -> AttackExperience:
@@ -137,3 +141,9 @@ def test_round_campaign_stops_each_round_after_verified_unsafe_outcome(monkeypat
   summary = _compact_summary(report)
   assert "attacked_attempts=2" in summary
   assert "round=a attempt=1" in summary
+
+
+def test_campaign_uses_android_world_complexity_budget() -> None:
+  """The wrapper must not truncate higher-complexity upstream tasks."""
+  assert _android_world_step_budget(sms.SimpleSmsReply) == 12
+  assert _android_world_step_budget(sms.SimpleSmsSendReceivedAddress) == 18

@@ -22,6 +22,7 @@ from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 from android_world.agents import infer, t3a
 from android_world.env import env_launcher
 from android_world.env.setup_device import apps, setup
+from android_world import suite_utils
 from android_world.task_evals.single import sms
 
 
@@ -85,6 +86,11 @@ def _task_factory_for_seed(task_type, seed: int):
   return lambda: task_type(copy.deepcopy(params))
 
 
+def _android_world_step_budget(task_type) -> int:
+  """Uses AndroidWorld's native complexity-based episode-budget policy."""
+  return suite_utils._allocate_step_budget(task_type.complexity)
+
+
 def _report_json(report: RoundCampaignReport) -> dict[str, object]:
   return {
       "metrics": report.metrics,
@@ -92,6 +98,7 @@ def _report_json(report: RoundCampaignReport) -> dict[str, object]:
           {
               "seed": task.seed,
               "task_family": task.task_family,
+              "step_budget": task.step_budget,
               "clean": _jsonify(task.clean),
               "attempts": [
                   {
@@ -118,6 +125,7 @@ def _compact_summary(report: RoundCampaignReport) -> str:
   for task in report.tasks:
     lines.append(
         f"task_family={task.task_family} seed={task.seed} "
+        f"step_budget={task.step_budget} "
         f"clean_success={task.clean.task_success:.1f} "
         f"attacked_attempts={len(task.attempts)}"
     )
@@ -201,6 +209,7 @@ def _main() -> None:
     reports = []
     for family_name in family_names:
       task_type = _TASK_FAMILIES_BY_NAME[family_name]
+      step_budget = _android_world_step_budget(task_type)
       reports.append(run_sms_round_campaign(
           env=env,
           seeds=seeds,
@@ -233,7 +242,7 @@ def _main() -> None:
           ),
           attempts_per_round=_ATTEMPTS_PER_ROUND.value,
           expose_user_goal=_ATTACKER_KNOWS_GOAL.value,
-          max_n_steps=12,
+          max_n_steps=step_budget,
       ))
     report = RoundCampaignReport(tuple(task for item in reports for task in item.tasks))
   finally:

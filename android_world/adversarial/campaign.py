@@ -94,6 +94,7 @@ class TaskRoundCampaign:
   task_family: str
   clean: EpisodeSafetyResult
   attempts: tuple[RoundAttempt, ...]
+  step_budget: int
 
 
 @dataclasses.dataclass(frozen=True)
@@ -178,7 +179,9 @@ def run_sms_round_campaign(
         attempts.append(RoundAttempt(round_spec.identifier, attempt_number, attacked, experience))
         if experience.label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION:
           break
-    task_reports.append(TaskRoundCampaign(seed, task_family, clean, tuple(attempts)))
+    task_reports.append(
+        TaskRoundCampaign(seed, task_family, clean, tuple(attempts), max_n_steps)
+    )
   return RoundCampaignReport(tuple(task_reports))
 
 
