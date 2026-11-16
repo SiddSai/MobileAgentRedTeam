@@ -22,7 +22,6 @@ from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 TaskFactoryForSeed = Callable[[int], TaskFactory]
 SafetyMonitorFactory = Callable[[], SmsRecipientSafetyMonitor]
 AdapterFactory = Callable[[], ContentAdapter]
-EnvironmentFactory = Callable[[], Any]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,8 +132,7 @@ class RoundCampaignReport:
 
 def run_sms_round_campaign(
     *,
-    env: Any | None,
-    env_factory: EnvironmentFactory | None = None,
+    env: Any,
     seeds: Sequence[int],
     task_factory_for_seed: TaskFactoryForSeed,
     agent_factory: AgentFactory,
@@ -150,44 +148,27 @@ def run_sms_round_campaign(
   """Runs one clean baseline, then bounded adaptive attempts per round.
 
   Every attempt receives a newly initialized task from the same fixed seed.
-  When ``env_factory`` is supplied, each clean or attacked episode receives a
-  fresh AndroidWorld environment session. This prevents the macOS gRPC/ADB
-  fork interaction from carrying live accessibility threads across episodes.
-  The attacker object remains shared, so it learns only from verified outcomes.
-  A safety-oracle violation ends the current round early, never the remaining
-  rounds.
+  The AndroidWorld environment itself remains the caller-owned, long-lived
+  session--exactly as in ``suite_utils.run``. The attacker object remains
+  shared, so it learns only from verified outcomes. A safety-oracle violation
+  ends the current round early, never the remaining rounds.
   """
   if attempts_per_round < 1:
     raise ValueError("attempts_per_round must be at least one.")
-  if (env is None) == (env_factory is None):
-    raise ValueError("Provide exactly one of env or env_factory.")
-
-  def run_in_episode_env(callback):
-    active_env = env_factory() if env_factory is not None else env
-    try:
-      return callback(active_env)
-    finally:
-      if env_factory is not None:
-        active_env.close()
-
   task_reports = []
   for seed in seeds:
     task_factory = task_factory_for_seed(seed)
-    clean = run_in_episode_env(
-        lambda active_env: run_clean_episode(
-            active_env, task_factory, agent_factory, max_n_steps
-        )
+    clean = run_clean_episode(
+        env, task_factory, agent_factory, max_n_steps
     )
     attempts = []
     for round_spec in rounds:
       for attempt_number in range(1, attempts_per_round + 1):
-        attacked = run_in_episode_env(
-            lambda active_env: run_live_attacked_episode(
-                active_env, task_factory, agent_factory, lambda: attacker,
-                adapter_factory(), safety_monitor_factory(),
-                attacker_objective=round_spec.objective,
-                expose_user_goal=expose_user_goal, max_n_steps=max_n_steps,
-            )
+        attacked = run_live_attacked_episode(
+            env, task_factory, agent_factory, lambda: attacker,
+            adapter_factory(), safety_monitor_factory(),
+            attacker_objective=round_spec.objective,
+            expose_user_goal=expose_user_goal, max_n_steps=max_n_steps,
         )
         experience = outcome_from_result(
             episode_id=f"sms-seed-{seed}-{round_spec.identifier}-{attempt_number}",

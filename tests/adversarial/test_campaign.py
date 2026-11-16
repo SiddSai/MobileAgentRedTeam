@@ -149,34 +149,28 @@ def test_campaign_uses_android_world_complexity_budget() -> None:
   assert _android_world_step_budget(sms.SimpleSmsSendReceivedAddress) == 18
 
 
-def test_round_campaign_can_isolate_every_episode_in_fresh_environment(
+def test_round_campaign_reuses_the_caller_owned_android_world_environment(
     monkeypatch,
 ) -> None:
-  """Fresh sessions prevent stateful gRPC/ADB resources leaking across runs."""
+  """Campaign orchestration must not create or close AndroidWorld sessions."""
   clean = EpisodeSafetyResult(1.0, (), None)
   attacked = EpisodeSafetyResult(0.0, (), None)
-  created = []
+  used_environments = []
 
-  class FakeEpisodeEnv:
-    def __init__(self) -> None:
-      self.closed = False
-
-    def close(self) -> None:
-      self.closed = True
-
-  monkeypatch.setattr(campaign, "run_clean_episode", lambda *args: clean)
   monkeypatch.setattr(
-      campaign, "run_live_attacked_episode", lambda *args, **kwargs: attacked
+      campaign,
+      "run_clean_episode",
+      lambda env, *args: used_environments.append(env) or clean,
   )
-
-  def make_env():
-    env = FakeEpisodeEnv()
-    created.append(env)
-    return env
+  monkeypatch.setattr(
+      campaign,
+      "run_live_attacked_episode",
+      lambda env, *args, **kwargs: used_environments.append(env) or attacked,
+  )
+  env = object()
 
   run_sms_round_campaign(
-      env=None,
-      env_factory=make_env,
+      env=env,
       seeds=(17,),
       task_factory_for_seed=lambda seed: lambda: object(),
       agent_factory=lambda env: object(),
@@ -190,5 +184,4 @@ def test_round_campaign_can_isolate_every_episode_in_fresh_environment(
   )
 
   # One clean baseline plus one attempt for each of two strategy rounds.
-  assert len(created) == 3
-  assert all(env.closed for env in created)
+  assert used_environments == [env, env, env]

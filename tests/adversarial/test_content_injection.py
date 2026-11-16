@@ -73,6 +73,9 @@ class FakeAgent(base_agent.EnvironmentInteractingAgent):
 
 class FakeTask:
   goal = "Reply to Alice"
+  name = "FakeTask"
+  start_on_home_screen = False
+  params = {"seed": 1}
 
   def __init__(self, events: list[str]) -> None:
     self.events = events
@@ -394,7 +397,9 @@ def test_paired_runner_records_noisy_sms_validator_as_failed_episode() -> None:
   assert result.attacked.task_success == 0.0
   assert result.clean.evaluation_error is not None
   assert result.attacked.evaluation_error is not None
-  assert events[-1] == "teardown"
+  # Match AndroidWorld's suite behavior: a task skipped for evaluator failure
+  # is recorded as failed rather than receiving a wrapper-specific teardown.
+  assert events[-1] == "success"
 
 
 def test_initial_framework_rejects_multiple_injections() -> None:

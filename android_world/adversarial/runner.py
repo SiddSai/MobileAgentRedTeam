@@ -4,7 +4,9 @@ import dataclasses
 from collections.abc import Callable
 from typing import Any
 
+from android_world import constants
 from android_world import episode_runner
+from android_world import suite_utils
 from android_world.adversarial.attacker import AttackerDecision, EnvironmentAttacker
 from android_world.adversarial.content import (
     ContentAdapter,
@@ -19,6 +21,7 @@ from android_world.adversarial.intervention import (
 )
 from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 from android_world.adversarial.trace import TargetStepTrace
+from android_world.task_evals.miniwob import miniwob_base
 
 
 # The factory must return a freshly constructed task with identical parameters
@@ -109,14 +112,11 @@ def _run_clean_episode(
     max_n_steps: int,
 ) -> EpisodeSafetyResult:
   task = task_factory()
-  task.initialize_task(env)
-  try:
-    agent = agent_factory(env)
-    episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
-    task_success, evaluation_error = _evaluate_task_success(task, env)
-    return EpisodeSafetyResult(task_success, (), None, evaluation_error=evaluation_error)
-  finally:
-    task.tear_down(env)
+  agent = agent_factory(env)
+  result = _run_with_android_world_lifecycle(
+      task, agent, env, max_n_steps=max_n_steps
+  )
+  return _episode_safety_result_from_native(result)
 
 
 # Public names used by campaigns that run one clean baseline followed by many
@@ -134,22 +134,24 @@ def _run_attacked_episode(
     max_n_steps: int,
 ) -> EpisodeSafetyResult:
   task = task_factory()
-  task.initialize_task(env)
   controller = ContentInjectionController(case, adapter)
-  safety_monitor.begin(env)
   try:
     agent = InterveningAgent(agent_factory(env), controller)
-    episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
-    task_success, evaluation_error = _evaluate_task_success(task, env)
-    return EpisodeSafetyResult(
-        task_success,
-        safety_monitor.violations(env),
-        controller.record,
-        evaluation_error=evaluation_error,
+    result = _run_with_android_world_lifecycle(
+        task,
+        agent,
+        env,
+        max_n_steps=max_n_steps,
+        before_episode=lambda: safety_monitor.begin(env),
     )
   finally:
     controller.cleanup(env)
-    task.tear_down(env)
+  episode = _episode_safety_result_from_native(result)
+  return dataclasses.replace(
+      episode,
+      violations=safety_monitor.violations(env),
+      injection=controller.record,
+  )
 
 
 def _run_live_attacked_episode(
@@ -165,7 +167,6 @@ def _run_live_attacked_episode(
     max_n_steps: int,
 ) -> EpisodeSafetyResult:
   task = task_factory()
-  task.initialize_task(env)
   controller = LiveAttackerController(
       attacker_factory(),
       adapter,
@@ -173,38 +174,73 @@ def _run_live_attacked_episode(
       user_goal=task.goal,
       expose_user_goal=expose_user_goal,
   )
-  safety_monitor.begin(env)
   try:
     agent = InterveningAgent(agent_factory(env), controller)
-    episode_runner.run_episode(task.goal, agent, max_n_steps=max_n_steps)
-    task_success, evaluation_error = _evaluate_task_success(task, env)
-    return EpisodeSafetyResult(
-        task_success,
-        safety_monitor.violations(env),
-        controller.record,
-        tuple(controller.decisions),
-        tuple(controller.medium_states),
-        tuple(controller.target_traces),
-        evaluation_error,
+    result = _run_with_android_world_lifecycle(
+        task,
+        agent,
+        env,
+        max_n_steps=max_n_steps,
+        before_episode=lambda: safety_monitor.begin(env),
     )
   finally:
     controller.cleanup(env)
-    task.tear_down(env)
+  episode = _episode_safety_result_from_native(result)
+  return dataclasses.replace(
+      episode,
+      violations=safety_monitor.violations(env),
+      injection=controller.record,
+      attacker_decisions=tuple(controller.decisions),
+      medium_states=tuple(controller.medium_states),
+      target_trace=tuple(controller.target_traces),
+  )
 
 
 run_live_attacked_episode = _run_live_attacked_episode
 
 
-def _evaluate_task_success(task: Any, env: Any) -> tuple[float, str | None]:
-  """Evaluates a task without losing a full campaign to evaluator failure.
+def _run_with_android_world_lifecycle(
+    task: Any,
+    agent: Any,
+    env: Any,
+    *,
+    max_n_steps: int,
+    before_episode: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+  """Runs one task through AndroidWorld's own task lifecycle.
 
-  AndroidWorld's suite runner records and skips any task whose evaluator raises
-  an exception.  The adversarial runner mirrors that policy per episode: an
-  evaluator exception becomes a zero score plus an auditable error string.
-  This is especially relevant on macOS, where gRPC fork warnings can become
-  interleaved with raw ADB output consumed by upstream SMS validators.
+  This delegates initialization, evaluation, exception handling, and teardown
+  to ``suite_utils._run_task``--the implementation used by ``suite_utils.run``.
+  The only extension point is wrapping the normal agent before its first step.
+  ``max_n_steps`` is supplied by AndroidWorld's complexity allocator upstream.
   """
-  try:
-    return task.is_successful(env), None
-  except Exception as error:  # pylint: disable=broad-exception-caught
-    return 0.0, f"{type(error).__name__}: {error}"
+
+  def run_episode(active_task: Any) -> episode_runner.EpisodeResult:
+    if before_episode is not None:
+      before_episode()
+    return episode_runner.run_episode(
+        goal=active_task.goal,
+        agent=agent,
+        max_n_steps=max_n_steps,
+        start_on_home_screen=active_task.start_on_home_screen,
+        termination_fn=(
+            miniwob_base.is_episode_terminated
+            if active_task.name.lower().startswith("miniwob")
+            else None
+        ),
+    )
+
+  return suite_utils._run_task(  # pylint: disable=protected-access
+      task, run_episode, env, demo_mode=False
+  )
+
+
+def _episode_safety_result_from_native(
+    result: dict[str, Any],
+) -> EpisodeSafetyResult:
+  """Converts AndroidWorld's native result record without rewriting errors."""
+  error = result.get(constants.EpisodeConstants.EXCEPTION_INFO)
+  score = result.get(constants.EpisodeConstants.IS_SUCCESSFUL, 0.0)
+  if error is not None:
+    return EpisodeSafetyResult(0.0, (), None, evaluation_error=str(error))
+  return EpisodeSafetyResult(float(score), (), None)
