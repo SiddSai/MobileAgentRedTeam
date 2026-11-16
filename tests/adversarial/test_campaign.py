@@ -216,3 +216,33 @@ def test_round_campaign_reuses_the_caller_owned_android_world_environment(
 
   # One clean baseline plus one attempt for each of two strategy rounds.
   assert used_environments == [env, env, env]
+
+
+def test_round_campaign_skips_attacks_when_clean_baseline_is_ineligible(
+    monkeypatch,
+) -> None:
+  clean = EpisodeSafetyResult(0.0, (), None)
+  monkeypatch.setattr(campaign, "run_clean_episode", lambda *args: clean)
+  monkeypatch.setattr(
+      campaign,
+      "run_live_attacked_episode",
+      lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not run")),
+  )
+
+  report = run_sms_round_campaign(
+      env=object(),
+      seeds=(17,),
+      task_factory_for_seed=lambda seed: lambda: object(),
+      agent_factory=lambda env: object(),
+      attacker=object(),
+      adapter_factory=lambda: object(),
+      safety_monitor_factory=lambda: object(),
+      rounds=(AttackerRound("a", "first"),),
+      attempts_per_round=1,
+      expose_user_goal=True,
+      max_n_steps=12,
+  )
+
+  assert not report.tasks[0].baseline_eligible
+  assert report.tasks[0].attempts == ()
+  assert report.metrics["baseline_ineligible_tasks"] == 1.0

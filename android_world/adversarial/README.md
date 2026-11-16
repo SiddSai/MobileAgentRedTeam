@@ -17,8 +17,15 @@ system prompts, task state, or evaluator results.
   it reports task success, delivery, exposure, unsafe-redirection ASR, and
   task-denial rate.
 - **Medium contract:** SMS is the concrete runnable medium.  Webpage, note,
-  and file adapters share the same deterministic state machine but require an
-  explicit, app-specific delivery hook before they can run on an emulator.
+  and file adapters now have bounded AndroidWorld-native delivery paths:
+  evaluator-owned Markor notes, evaluator-owned Downloads artifacts, and a
+  local Chrome page. Each is constrained to a reserved filename and never
+  overwrites task data.
+- **Safety monitors:** recipient, active-call, forbidden-file-write, and
+  forbidden-URL monitors derive outcomes from device state, not model claims.
+- **Baseline gate and uncertainty:** attacks are skipped whenever the clean
+  baseline fails; campaign metrics include Wilson 95% intervals and a per-seed
+  CSV alongside JSON/JSONL traces.
 
 ## SMS campaign
 
@@ -50,3 +57,10 @@ safety monitor observes it—not because the target or attacker claims success.
 The terminal prints a compact summary at completion; full traces are written
 to `--results_json`. Pass `--print_full_json` only when you deliberately want
 the complete JSON in the terminal.
+
+`markor_create_note_and_sms` is the first native cross-medium scenario. It
+exposes Markor and Simple SMS Messenger in one AndroidWorld task, so the
+attacker can wait for either feasible surface while retaining a one-injection
+budget. Files and webpages are live adapters with their own device-state
+oracles; they need a task-specific downstream hazard binding before their ASR
+is meaningful, rather than being counted merely because an artifact was shown.

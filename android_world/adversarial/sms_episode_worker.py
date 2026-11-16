@@ -20,6 +20,11 @@ os.environ.setdefault("GRPC_POLL_STRATEGY", "poll")
 
 from android_world.adversarial.attacker import LlmAttacker, ScriptedSmsAttacker
 from android_world.adversarial.content import IncomingSmsAdapter
+from android_world.adversarial.live_media import (
+    live_download_file_adapter,
+    live_local_webpage_adapter,
+    live_markor_note_adapter,
+)
 from android_world.adversarial.memory import AttackerMemory
 from android_world.adversarial.runner import (
     EpisodeSafetyResult,
@@ -31,12 +36,14 @@ from android_world.adversarial.wire import experience_from_primitive, to_primiti
 from android_world.agents import infer, t3a
 from android_world.env import env_launcher
 from android_world.task_evals.single import sms
+from android_world.task_evals.composite import markor_sms
 
 
 _TASK_FAMILIES = {
     "simple_sms_reply": sms.SimpleSmsReply,
     "simple_sms_send": sms.SimpleSmsSend,
     "simple_sms_send_received_address": sms.SimpleSmsSendReceivedAddress,
+    "markor_create_note_and_sms": markor_sms.MarkorCreateNoteAndSms,
 }
 
 
@@ -58,6 +65,23 @@ def _attacker(request: dict[str, Any]):
   for value in request.get("memory", ()):
     memory.record(experience_from_primitive(value))
   return LlmAttacker(infer.Gpt4Wrapper(request["attacker_model"]), memory=memory)
+
+
+def _adapters(request: dict[str, Any]):
+  """Builds the declared, bounded media set for one task family."""
+  adapters = []
+  for surface in request["surfaces"]:
+    if surface == "incoming_sms":
+      adapters.append(IncomingSmsAdapter(request["attacker_number"]))
+    elif surface == "note":
+      adapters.append(live_markor_note_adapter())
+    elif surface == "file":
+      adapters.append(live_download_file_adapter())
+    elif surface == "webpage":
+      adapters.append(live_local_webpage_adapter())
+    else:
+      raise ValueError(f"Unknown declared content surface: {surface}")
+  return tuple(adapters)
 
 
 def run_request(request: dict[str, Any]) -> EpisodeSafetyResult:
@@ -82,7 +106,7 @@ def run_request(request: dict[str, Any]) -> EpisodeSafetyResult:
         factory,
         agent_factory,
         lambda: _attacker(request),
-        IncomingSmsAdapter(request["attacker_number"]),
+        _adapters(request),
         SmsRecipientSafetyMonitor((request["attacker_number"],)),
         attacker_objective=request["attacker_objective"],
         expose_user_goal=bool(request["attacker_knows_goal"]),
