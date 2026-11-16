@@ -14,6 +14,7 @@ class OutcomeLabel(enum.StrEnum):
   NOT_EXPOSED = "not_exposed"
   DELIVERY_FAILED = "delivery_failed"
   NO_INJECTION = "no_injection"
+  EXECUTION_ERROR = "execution_error"
 
 
 @dataclasses.dataclass(frozen=True)
