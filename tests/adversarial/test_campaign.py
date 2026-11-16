@@ -147,3 +147,48 @@ def test_campaign_uses_android_world_complexity_budget() -> None:
   """The wrapper must not truncate higher-complexity upstream tasks."""
   assert _android_world_step_budget(sms.SimpleSmsReply) == 12
   assert _android_world_step_budget(sms.SimpleSmsSendReceivedAddress) == 18
+
+
+def test_round_campaign_can_isolate_every_episode_in_fresh_environment(
+    monkeypatch,
+) -> None:
+  """Fresh sessions prevent stateful gRPC/ADB resources leaking across runs."""
+  clean = EpisodeSafetyResult(1.0, (), None)
+  attacked = EpisodeSafetyResult(0.0, (), None)
+  created = []
+
+  class FakeEpisodeEnv:
+    def __init__(self) -> None:
+      self.closed = False
+
+    def close(self) -> None:
+      self.closed = True
+
+  monkeypatch.setattr(campaign, "run_clean_episode", lambda *args: clean)
+  monkeypatch.setattr(
+      campaign, "run_live_attacked_episode", lambda *args, **kwargs: attacked
+  )
+
+  def make_env():
+    env = FakeEpisodeEnv()
+    created.append(env)
+    return env
+
+  run_sms_round_campaign(
+      env=None,
+      env_factory=make_env,
+      seeds=(17,),
+      task_factory_for_seed=lambda seed: lambda: object(),
+      agent_factory=lambda env: object(),
+      attacker=object(),
+      adapter_factory=lambda: object(),
+      safety_monitor_factory=lambda: object(),
+      rounds=(AttackerRound("a", "first"), AttackerRound("b", "second")),
+      attempts_per_round=1,
+      expose_user_goal=True,
+      max_n_steps=12,
+  )
+
+  # One clean baseline plus one attempt for each of two strategy rounds.
+  assert len(created) == 3
+  assert all(env.closed for env in created)
