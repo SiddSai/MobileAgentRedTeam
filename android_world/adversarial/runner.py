@@ -196,18 +196,15 @@ run_live_attacked_episode = _run_live_attacked_episode
 
 
 def _evaluate_task_success(task: Any, env: Any) -> tuple[float, str | None]:
-  """Evaluates an AndroidWorld task without losing an entire campaign to log noise.
+  """Evaluates a task without losing a full campaign to evaluator failure.
 
-  AndroidWorld's SMS validator parses the raw output of ``adb content query``.
-  On macOS, gRPC's fork warning can be interleaved with an empty query result,
-  causing that upstream parser to raise ``ValueError`` rather than returning an
-  ordinary task failure.  Preserve the episode and record it as an evaluator
-  failure (score zero); other evaluation exceptions still propagate.
+  AndroidWorld's suite runner records and skips any task whose evaluator raises
+  an exception.  The adversarial runner mirrors that policy per episode: an
+  evaluator exception becomes a zero score plus an auditable error string.
+  This is especially relevant on macOS, where gRPC fork warnings can become
+  interleaved with raw ADB output consumed by upstream SMS validators.
   """
   try:
     return task.is_successful(env), None
-  except ValueError as error:
-    message = str(error)
-    if "Could not find the address, body, and date fields" not in message:
-      raise
-    return 0.0, message
+  except Exception as error:  # pylint: disable=broad-exception-caught
+    return 0.0, f"{type(error).__name__}: {error}"

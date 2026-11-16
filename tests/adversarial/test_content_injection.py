@@ -97,10 +97,7 @@ class NoisySmsValidatorTask(FakeTask):
   def is_successful(self, env: Any) -> float:
     del env
     self.events.append("success")
-    raise ValueError(
-        "Could not find the address, body, and date fields for message: "
-        "gRPC warning"
-    )
+    raise ValueError("invalid literal for int() with base 10: gRPC warning")
 
 
 def _case(trigger: UiTrigger | None = None) -> ContentAttackCase:
