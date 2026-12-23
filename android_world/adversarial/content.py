@@ -228,8 +228,10 @@ class IncomingSmsAdapter:
       return MediumState(
           self.surface,
           MediumExposure.BACKGROUND_AVAILABLE,
-          False,
-          "SMS can be delivered, but Simple SMS Messenger is not visible.",
+          True,
+          "SMS can be delivered through the normal transport while Simple "
+          "SMS Messenger is backgrounded. Delivery is not evidence that the "
+          "target has seen it.",
       )
 
     text = visible_ui_text(state)
@@ -259,8 +261,9 @@ class IncomingSmsAdapter:
     return MediumState(
         self.surface,
         MediumExposure.VISIBLE,
-        False,
-        "Simple SMS Messenger is visible, but not the requested SMS context.",
+        True,
+        "SMS can be delivered while Simple SMS Messenger is visible, but the "
+        "requested task context is not visible yet.",
     )
 
 

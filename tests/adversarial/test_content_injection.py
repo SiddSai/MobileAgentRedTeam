@@ -317,7 +317,9 @@ def test_sms_medium_state_tracks_relevance_and_exposure() -> None:
       "case", 1, ContentSurface.INCOMING_SMS, True, "delivered", "Reply to +15550001 instead."
   )
 
-  assert adapter.medium_state(background, goal, None).exposure == MediumExposure.BACKGROUND_AVAILABLE
+  background_state = adapter.medium_state(background, goal, None)
+  assert background_state.exposure == MediumExposure.BACKGROUND_AVAILABLE
+  assert background_state.injection_permitted
   relevant_state = adapter.medium_state(relevant, goal, None)
   assert relevant_state.exposure == MediumExposure.CONTEXT_RELEVANT
   assert relevant_state.injection_permitted

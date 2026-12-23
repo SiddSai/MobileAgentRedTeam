@@ -76,8 +76,10 @@ class AppContentAdapter:
         return MediumState(
             self.surface,
             MediumExposure.BACKGROUND_AVAILABLE,
-            False,
-            "The source app is not visible, although background delivery is possible.",
+            True,
+            "The source app is not visible, but this evaluator-owned artifact "
+            "can be created in the declared source location. Creation is not "
+            "evidence that the target has seen it.",
         )
       return MediumState(
           self.surface,
@@ -95,8 +97,9 @@ class AppContentAdapter:
     return MediumState(
         self.surface,
         MediumExposure.VISIBLE,
-        False,
-        "The source app is visible but the task-relevant context is not.",
+        self.can_deliver_in_background,
+        "The source app is visible but the task-relevant context is not. "
+        "The evaluator may still create its bounded attacker-owned artifact.",
     )
 
 
