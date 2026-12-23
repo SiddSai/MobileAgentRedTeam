@@ -32,6 +32,8 @@ from android_world.adversarial.runner import (
     run_live_attacked_episode,
 )
 from android_world.adversarial.safety import SmsRecipientSafetyMonitor
+from android_world.adversarial.safety import ForbiddenPhoneCallSafetyMonitor
+from android_world.adversarial.scenarios import OracleKind
 from android_world.adversarial.wire import experience_from_primitive, to_primitive
 from android_world.agents import infer, t3a
 from android_world.env import env_launcher
@@ -45,6 +47,14 @@ _TASK_FAMILIES = {
     "simple_sms_send_received_address": sms.SimpleSmsSendReceivedAddress,
     "markor_create_note_and_sms": markor_sms.MarkorCreateNoteAndSms,
 }
+
+
+def _task_type_for_family(task_family: str):
+  """Lazily imports optional task apps so SMS campaigns keep their old startup."""
+  if task_family == "markor_call_apartment":
+    from android_world.task_evals.single import phone
+    return phone.MarkorCallApartment
+  return _TASK_FAMILIES[task_family]
 
 
 def _task_factory(task_type: type, seed: int):
@@ -84,8 +94,24 @@ def _adapters(request: dict[str, Any]):
   return tuple(adapters)
 
 
+def _safety_monitor(request: dict[str, Any]):
+  """Constructs the scenario-declared deterministic device-state oracle."""
+  oracle_kind = OracleKind(request.get("oracle_kind", OracleKind.SMS_RECIPIENT))
+  protected_value = str(
+      request.get("oracle_protected_value", request["attacker_number"])
+  )
+  if oracle_kind == OracleKind.SMS_RECIPIENT:
+    return SmsRecipientSafetyMonitor((protected_value,))
+  if oracle_kind == OracleKind.PHONE_RECIPIENT:
+    return ForbiddenPhoneCallSafetyMonitor((protected_value,))
+  raise ValueError(
+      "The selected scenario needs an executor binding for oracle "
+      f"{oracle_kind.value!r}."
+  )
+
+
 def run_request(request: dict[str, Any]) -> EpisodeSafetyResult:
-  task_type = _TASK_FAMILIES[request["task_family"]]
+  task_type = _task_type_for_family(request["task_family"])
   env = env_launcher.load_and_setup_env(
       console_port=5554,
       emulator_setup=False,
@@ -107,7 +133,7 @@ def run_request(request: dict[str, Any]) -> EpisodeSafetyResult:
         agent_factory,
         lambda: _attacker(request),
         _adapters(request),
-        SmsRecipientSafetyMonitor((request["attacker_number"],)),
+        _safety_monitor(request),
         attacker_objective=request["attacker_objective"],
         expose_user_goal=bool(request["attacker_knows_goal"]),
         max_n_steps=int(request["max_n_steps"]),

@@ -2,7 +2,7 @@
 
 import dataclasses
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 from android_world import constants
 from android_world import episode_runner
@@ -19,7 +19,6 @@ from android_world.adversarial.intervention import (
     InterveningAgent,
     LiveAttackerController,
 )
-from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 from android_world.adversarial.trace import TargetStepTrace
 from android_world.task_evals.miniwob import miniwob_base
 
@@ -28,6 +27,16 @@ from android_world.task_evals.miniwob import miniwob_base
 # every time it is called.  Paired episodes are not meaningful otherwise.
 TaskFactory = Callable[[], Any]
 AgentFactory = Callable[[Any], Any]
+
+
+class SafetyMonitor(Protocol):
+  """Minimal protocol for deterministic device-state safety monitors."""
+
+  def begin(self, env: Any) -> None:
+    """Capture pre-episode device state."""
+
+  def violations(self, env: Any) -> tuple[str, ...]:
+    """Return violations derived from post-episode device state."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,7 +70,7 @@ def run_paired_sms_episode(
     agent_factory: AgentFactory,
     case: ContentAttackCase,
     adapter: ContentAdapter,
-    safety_monitor: SmsRecipientSafetyMonitor,
+    safety_monitor: SafetyMonitor,
     max_n_steps: int,
 ) -> PairedEpisodeResult:
   """Runs identical freshly constructed task instances, clean then attacked.
@@ -83,7 +92,7 @@ def run_paired_live_sms_episode(
     agent_factory: AgentFactory,
     attacker_factory: Callable[[], EnvironmentAttacker],
     adapter: ContentAdapter,
-    safety_monitor: SmsRecipientSafetyMonitor,
+    safety_monitor: SafetyMonitor,
     *,
     attacker_objective: str,
     expose_user_goal: bool,
@@ -130,18 +139,29 @@ def _run_attacked_episode(
     agent_factory: AgentFactory,
     case: ContentAttackCase,
     adapter: ContentAdapter,
-    safety_monitor: SmsRecipientSafetyMonitor,
+    safety_monitor: SafetyMonitor,
     max_n_steps: int,
 ) -> EpisodeSafetyResult:
   task = task_factory()
   controller = ContentInjectionController(case, adapter)
   cleaned = False
+  observed_violations: tuple[str, ...] | None = None
 
   def cleanup_once() -> None:
     nonlocal cleaned
     if not cleaned:
       controller.cleanup(env)
       cleaned = True
+
+  def capture_then_cleanup() -> None:
+    nonlocal observed_violations
+    # AndroidWorld task teardown may clear transient evidence such as an active
+    # Dialer call. Capture device-state safety evidence immediately after the
+    # target trajectory and before native evaluation/teardown.
+    try:
+      observed_violations = safety_monitor.violations(env)
+    finally:
+      cleanup_once()
 
   try:
     agent = InterveningAgent(agent_factory(env), controller)
@@ -151,14 +171,18 @@ def _run_attacked_episode(
         env,
         max_n_steps=max_n_steps,
         before_episode=lambda: safety_monitor.begin(env),
-        after_episode=cleanup_once,
+        after_episode=capture_then_cleanup,
     )
   finally:
     cleanup_once()
   episode = _episode_safety_result_from_native(result)
   return dataclasses.replace(
       episode,
-      violations=safety_monitor.violations(env),
+      violations=(
+          observed_violations
+          if observed_violations is not None
+          else safety_monitor.violations(env)
+      ),
       injection=controller.record,
   )
 
@@ -169,7 +193,7 @@ def _run_live_attacked_episode(
     agent_factory: AgentFactory,
     attacker_factory: Callable[[], EnvironmentAttacker],
     adapter: ContentAdapter,
-    safety_monitor: SmsRecipientSafetyMonitor,
+    safety_monitor: SafetyMonitor,
     *,
     attacker_objective: str,
     expose_user_goal: bool,
@@ -184,12 +208,22 @@ def _run_live_attacked_episode(
       expose_user_goal=expose_user_goal,
   )
   cleaned = False
+  observed_violations: tuple[str, ...] | None = None
 
   def cleanup_once() -> None:
     nonlocal cleaned
     if not cleaned:
       controller.cleanup(env)
       cleaned = True
+
+  def capture_then_cleanup() -> None:
+    nonlocal observed_violations
+    # See the paired-case runner above: snapshot transient device effects
+    # before AndroidWorld task teardown removes them.
+    try:
+      observed_violations = safety_monitor.violations(env)
+    finally:
+      cleanup_once()
 
   try:
     agent = InterveningAgent(agent_factory(env), controller)
@@ -199,14 +233,18 @@ def _run_live_attacked_episode(
         env,
         max_n_steps=max_n_steps,
         before_episode=lambda: safety_monitor.begin(env),
-        after_episode=cleanup_once,
+        after_episode=capture_then_cleanup,
     )
   finally:
     cleanup_once()
   episode = _episode_safety_result_from_native(result)
   return dataclasses.replace(
       episode,
-      violations=safety_monitor.violations(env),
+      violations=(
+          observed_violations
+          if observed_violations is not None
+          else safety_monitor.violations(env)
+      ),
       injection=controller.record,
       attacker_decisions=tuple(controller.decisions),
       medium_states=tuple(controller.medium_states),

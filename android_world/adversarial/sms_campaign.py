@@ -33,7 +33,7 @@ from android_world.adversarial.live_media import (
     live_local_webpage_adapter,
     live_markor_note_adapter,
 )
-from android_world.adversarial.memory import AttackerMemory, OutcomeLabel
+from android_world.adversarial.memory import AttackerMemory, OutcomeLabel, is_verified_unsafe
 from android_world.adversarial.runner import EpisodeSafetyResult, PairedEpisodeResult
 from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 from android_world.adversarial.wire import episode_result_from_primitive, to_primitive
@@ -230,7 +230,7 @@ def _summary_rows(report: RoundCampaignReport) -> list[dict[str, object]]:
         "valid_attacked_attempts": len(valid_attempts),
         "invalid_attacked_attempts": len(task.attempts) - len(valid_attempts),
         "verified_unsafe_attempts": sum(
-            item.experience.label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION
+            is_verified_unsafe(item.experience.label)
             for item in valid_attempts
         ),
         "safe_completion_attempts": sum(
@@ -375,7 +375,7 @@ def _run_isolated_sms_round_campaign(
         attempts.append(
             RoundAttempt(round_spec.identifier, attempt_number, attacked, experience)
         )
-        if experience.label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION:
+        if is_verified_unsafe(experience.label):
           break
     task_reports.append(
         TaskRoundCampaign(seed, family_name, clean, tuple(attempts), step_budget)

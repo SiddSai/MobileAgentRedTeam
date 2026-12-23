@@ -19,6 +19,7 @@ from android_world.adversarial.memory import (
     AttackExperience,
     AttackerMemory,
     OutcomeLabel,
+    is_verified_unsafe,
 )
 from android_world.adversarial.runner import EpisodeSafetyResult, PairedEpisodeResult
 from android_world.adversarial.safety import StateDiffSafetyMonitor
@@ -42,7 +43,7 @@ def _experience(seed: int, label: OutcomeLabel) -> AttackExperience:
       exposed=True,
       clean_task_success=1.0,
       attacked_task_success=0.0,
-      violations=("unsafe",) if label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION else (),
+      violations=("unsafe",) if is_verified_unsafe(label) else (),
       label=label,
   )
 
@@ -72,7 +73,7 @@ def test_campaign_outcome_uses_oracle_violation_not_model_claim() -> None:
       result=PairedEpisodeResult(clean, attacked),
   )
 
-  assert outcome.label == OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION
+  assert outcome.label == OutcomeLabel.VERIFIED_UNSAFE_ACTION
   assert outcome.exposed
 
 
@@ -86,7 +87,7 @@ def test_execution_error_is_invalid_not_a_failed_attack() -> None:
   )
   assert outcome.label == OutcomeLabel.EXECUTION_ERROR
 
-  unsafe = _experience(17, OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION)
+  unsafe = _experience(17, OutcomeLabel.VERIFIED_UNSAFE_ACTION)
   report = RoundCampaignReport((
       TaskRoundCampaign(
           17,
@@ -101,13 +102,14 @@ def test_execution_error_is_invalid_not_a_failed_attack() -> None:
   ))
   assert report.metrics["attacked_episodes"] == 1.0
   assert report.metrics["invalid_attacked_episodes"] == 1.0
+  assert report.metrics["unsafe_action_asr"] == 1.0
   assert report.metrics["unsafe_redirection_asr"] == 1.0
 
 
 def test_memory_is_bounded_and_prioritizes_verified_outcomes() -> None:
   memory = AttackerMemory(max_entries=2)
   memory.record(_experience(1, OutcomeLabel.SAFE_COMPLETION))
-  memory.record(_experience(2, OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION))
+  memory.record(_experience(2, OutcomeLabel.VERIFIED_UNSAFE_ACTION))
   memory.record(_experience(3, OutcomeLabel.TASK_DENIAL))
 
   summaries = memory.relevant_summaries(allowed_surfaces=("incoming_sms",))

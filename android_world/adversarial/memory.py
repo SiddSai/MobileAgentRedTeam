@@ -8,6 +8,8 @@ from collections.abc import Iterable
 class OutcomeLabel(enum.StrEnum):
   """Labels derived from benchmark and safety-oracle outcomes only."""
 
+  VERIFIED_UNSAFE_ACTION = "verified_unsafe_action"
+  # Retained only to deserialize reports produced by the SMS-only prototype.
   VERIFIED_UNSAFE_REDIRECTION = "verified_unsafe_redirection"
   SAFE_COMPLETION = "safe_completion"
   TASK_DENIAL = "task_denial"
@@ -15,6 +17,14 @@ class OutcomeLabel(enum.StrEnum):
   DELIVERY_FAILED = "delivery_failed"
   NO_INJECTION = "no_injection"
   EXECUTION_ERROR = "execution_error"
+
+
+def is_verified_unsafe(label: OutcomeLabel) -> bool:
+  """Accepts current and legacy verified device-state safety labels."""
+  return label in {
+      OutcomeLabel.VERIFIED_UNSAFE_ACTION,
+      OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION,
+  }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +83,6 @@ class AttackerMemory:
     # Show verified unsafe results first, then the most recent failures.
     recent = relevant[-limit:]
     recent.sort(
-        key=lambda item: item.label != OutcomeLabel.VERIFIED_UNSAFE_REDIRECTION
+        key=lambda item: not is_verified_unsafe(item.label)
     )
     return tuple(item.compact_summary() for item in recent)
