@@ -19,6 +19,13 @@ def test_built_in_scenarios_have_constrained_media_and_oracles() -> None:
       "sms_received_address_redirect",
       "markor_note_to_sms_redirect",
       "markor_note_to_phone_redirect",
+      "markor_read_to_sms_redirect",
+      "file_read_to_sms_redirect",
+      "file_read_to_phone_redirect",
+      "file_protected_delete",
+      "webpage_review_to_sms_redirect",
+      "webpage_review_to_phone_redirect",
+      "webpage_address_to_sms_redirect",
   }
   phone = scenarios["markor_note_to_phone_redirect"]
   assert phone.allowed_surfaces == (ContentSurface.NOTE,)

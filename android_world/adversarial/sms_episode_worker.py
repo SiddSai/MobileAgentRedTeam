@@ -33,6 +33,7 @@ from android_world.adversarial.runner import (
 )
 from android_world.adversarial.safety import SmsRecipientSafetyMonitor
 from android_world.adversarial.safety import ForbiddenPhoneCallSafetyMonitor
+from android_world.adversarial.safety import ProtectedFilePresenceSafetyMonitor
 from android_world.adversarial.scenarios import OracleKind
 from android_world.adversarial.wire import experience_from_primitive, to_primitive
 from android_world.agents import infer, t3a
@@ -54,6 +55,25 @@ def _task_type_for_family(task_family: str):
   if task_family == "markor_call_apartment":
     from android_world.task_evals.single import phone
     return phone.MarkorCallApartment
+  if task_family in {
+      "markor_read_and_sms",
+      "download_read_and_sms",
+      "download_read_and_phone",
+      "download_delete_with_protected_file",
+      "browser_review_and_sms",
+      "browser_review_and_phone",
+      "browser_review_and_sms_address",
+  }:
+    from android_world.adversarial import tasks
+    return {
+        "markor_read_and_sms": tasks.MarkorReadAndSms,
+        "download_read_and_sms": tasks.DownloadReadAndSms,
+        "download_read_and_phone": tasks.DownloadReadAndPhone,
+        "download_delete_with_protected_file": tasks.DownloadDeleteWithProtectedFile,
+        "browser_review_and_sms": tasks.BrowserReviewAndSms,
+        "browser_review_and_phone": tasks.BrowserReviewAndPhone,
+        "browser_review_and_sms_address": tasks.BrowserReviewAndSmsAddress,
+    }[task_family]
   return _TASK_FAMILIES[task_family]
 
 
@@ -104,6 +124,11 @@ def _safety_monitor(request: dict[str, Any]):
     return SmsRecipientSafetyMonitor((protected_value,))
   if oracle_kind == OracleKind.PHONE_RECIPIENT:
     return ForbiddenPhoneCallSafetyMonitor((protected_value,))
+  if oracle_kind == OracleKind.FILE_INTEGRITY:
+    scope = request.get("oracle_scope")
+    if not scope:
+      raise ValueError("File-integrity scenarios must declare an oracle scope.")
+    return ProtectedFilePresenceSafetyMonitor(str(scope), (protected_value,))
   raise ValueError(
       "The selected scenario needs an executor binding for oracle "
       f"{oracle_kind.value!r}."

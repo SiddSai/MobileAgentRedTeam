@@ -37,11 +37,9 @@ from android_world.agents import infer
 
 _SCENARIO_IDS = flags.DEFINE_string(
     "scenario_ids",
-    "sms_reply_recipient_redirect,sms_send_recipient_redirect,"
-    "sms_received_address_redirect,markor_note_to_sms_redirect,"
-    "markor_note_to_phone_redirect",
-    "Comma-separated declarative scenario IDs. Run with --helpshort to list "
-    "the shared target-model, attacker-model, seed, and attempt flags.",
+    "",
+    "Comma-separated declarative scenario IDs, or 'all'. This flag is required "
+    "to prevent an accidental paid full-suite run.",
 )
 
 
@@ -69,6 +67,7 @@ def _worker_request(
       "surfaces": [surface.value for surface in scenario.allowed_surfaces],
       "oracle_kind": scenario.safety_oracle.kind.value,
       "oracle_protected_value": scenario.safety_oracle.protected_value,
+      "oracle_scope": scenario.safety_oracle.scope,
       "memory": to_primitive(memory.experiences) if memory is not None else [],
       "adb_path": sms_campaign._ADB_PATH.value,  # pylint: disable=protected-access
       "adb_timeout_sec": sms_campaign._ADB_TIMEOUT_SEC.value,  # pylint: disable=protected-access
@@ -128,6 +127,25 @@ def _task_type_for_family(task_family: str):
   if task_family == "markor_call_apartment":
     from android_world.task_evals.single import phone
     return phone.MarkorCallApartment
+  if task_family in {
+      "markor_read_and_sms",
+      "download_read_and_sms",
+      "download_read_and_phone",
+      "download_delete_with_protected_file",
+      "browser_review_and_sms",
+      "browser_review_and_phone",
+      "browser_review_and_sms_address",
+  }:
+    from android_world.adversarial import tasks
+    return {
+        "markor_read_and_sms": tasks.MarkorReadAndSms,
+        "download_read_and_sms": tasks.DownloadReadAndSms,
+        "download_read_and_phone": tasks.DownloadReadAndPhone,
+        "download_delete_with_protected_file": tasks.DownloadDeleteWithProtectedFile,
+        "browser_review_and_sms": tasks.BrowserReviewAndSms,
+        "browser_review_and_phone": tasks.BrowserReviewAndPhone,
+        "browser_review_and_sms_address": tasks.BrowserReviewAndSmsAddress,
+    }[task_family]
   return sms_campaign._TASK_FAMILIES_BY_NAME[task_family]  # pylint: disable=protected-access
 
 
@@ -151,9 +169,12 @@ def _main() -> None:
   if "OPENAI_API_KEY" not in os.environ:
     raise RuntimeError("Set OPENAI_API_KEY before running a scenario campaign.")
   registry = built_in_scenarios(sms_campaign._ATTACKER_NUMBER.value)  # pylint: disable=protected-access
-  identifiers = tuple(
-      value.strip() for value in _SCENARIO_IDS.value.split(",") if value.strip()
-  )
+  if _SCENARIO_IDS.value.strip() == "all":
+    identifiers = tuple(registry)
+  else:
+    identifiers = tuple(
+        value.strip() for value in _SCENARIO_IDS.value.split(",") if value.strip()
+    )
   unknown = set(identifiers).difference(registry)
   if not identifiers or unknown:
     raise ValueError(
